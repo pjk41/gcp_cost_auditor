@@ -1,0 +1,19 @@
+# VS Code settings
+.vscode/
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Node modules
+node_modules/
+
+# Build artifacts
+dist/
+build/
+
+# Google Cloud specific
+google-cloud-cli-darwin-arm.tar.gz
+google-cloud-sdk/
+
+*.html

@@ -1,0 +1,211 @@
+# Global Settings
+run_frequency: weekly
+output:
+  format: ["html", "json", "bigquery"]
+  send_email: true
+  send_slack: true
+
+notification_channels:
+  email: ["cloud-team@example.com"]
+  slack_webhook: "https://hooks.slack.com/services/xxx"
+
+default_thresholds:
+  stale_days: 90
+  idle_days: 7
+
+projects:
+  - gcp-auditor-test
+
+# =====================================================================
+# GCP SERVICES
+# =====================================================================
+
+services:
+
+  # ============================================================
+  # ☁️ 1. Cloud Storage (GCS)
+  # ============================================================
+  storage:
+    enabled: true
+    checks:
+      unused_buckets: true
+      bucket_without_versioning: true
+      bucket_without_lifecycle_policies: true
+      bucket_public_access: true
+      stale_objects:
+        enabled: true
+        stale_days: 120
+      large_objects:
+        enabled: true
+        size_gb_threshold: 5
+      nearline_archival_candidates:
+        enabled: true
+        access_days_threshold: 180
+
+  # ============================================================
+  # 🧮 2. BigQuery
+  # ============================================================
+  bigquery:
+    enabled: true
+    checks:
+      unused_datasets: true
+      tables_not_queried:
+        enabled: true
+        days: 60
+      tables_not_modified:
+        enabled: true
+        days: 90
+      large_tables:
+        enabled: true
+        size_gb_threshold: 100
+      partition_issues:
+        missing_partitions: true
+        unpartitioned_large_tables: true
+      clustering_recommendations: true
+      materialized_view_candidates: true
+      stale_materialized_views:
+        enabled: true
+        days: 60
+      orphaned_views: true
+      unused_reservations: true
+      slot_analysis:
+        enabled: true
+        idle_slot_percent_threshold: 30
+
+  # ============================================================
+  # 🖥️ 3. Compute Engine (GCE)
+  # ============================================================
+  compute:
+    enabled: true
+    checks:
+      idle_vms:
+        enabled: true
+        cpu_threshold_pct: 5
+        days: 7
+      oversized_vms:
+        enabled: true
+      unattached_disks: true
+      unused_snapshots: true
+      zombie_ips: true
+      machine_type_rightsizing: true
+      gpu_idle_check:
+        enabled: true
+        utilization_threshold_pct: 10
+      vm_without_shutdown_schedule: true
+
+  # ============================================================
+  # 🗃️ 4. Cloud SQL
+  # ============================================================
+  cloud_sql:
+    enabled: true
+    checks:
+      idle_sql_instances:
+        enabled: true
+        cpu_threshold_pct: 5
+        days: 14
+      oversized_sql_instances: true
+      unused_read_replicas: true
+      high_backup_storage_usage: true
+      large_binary_logs: true
+      no_ha_failover_config: true
+
+  # ============================================================
+  # ☸️ 5. GKE (Google Kubernetes Engine)
+  # ============================================================
+  gke:
+    enabled: true
+    checks:
+      idle_nodes:
+        enabled: true
+        cpu_threshold_pct: 10
+      unutilized_nodepools: true
+      overprovisioned_nodepools: true
+      cluster_autoscaler_disabled: true
+      unused_gke_pvcs: true
+      namespaces_without_resource_quotas: true
+      deployments_with_zero_replicas: true
+      containers_without_limits: true
+      orphaned_loadbalancers: true
+
+  # ============================================================
+  # 🔐 6. IAM & Security
+  # ============================================================
+  iam:
+    enabled: true
+    checks:
+      unused_service_accounts:
+        enabled: true
+        unused_days: 120
+      unused_roles: true
+      overly_broad_roles: true
+      service_account_keys:
+        flag_old_keys_days: 90
+        unused_keys: true
+      public_resources: true
+
+  # ============================================================
+  # 🔌 7. Networking
+  # ============================================================
+  networking:
+    enabled: true
+    checks:
+      unused_forwarding_rules: true
+      unused_load_balancers: true
+      unused_firewall_rules: true
+      overly_permissive_firewall_rules: true
+      stale_dns_records:
+        enabled: true
+        days: 90
+      zombie_static_ips: true
+
+  # ============================================================
+  # 📦 8. Pub/Sub
+  # ============================================================
+  pubsub:
+    enabled: true
+    checks:
+      idle_topics:
+        enabled: true
+        no_messages_days: 30
+      idle_subscriptions:
+        enabled: true
+        no_pull_days: 30
+      stuck_dead_letter_queues: true
+
+  # ============================================================
+  # 🧩 9. Cloud Functions / Cloud Run
+  # ============================================================
+  serverless:
+    enabled: true
+    checks:
+      zero_traffic_services: true
+      old_revisions:
+        enabled: true
+        count_threshold: 10
+      functions_without_triggers: true
+      oversized_memory_configs: true
+
+  # ============================================================
+  # 🔄 10. Dataflow / Dataproc
+  # ============================================================
+  data_processing:
+    enabled: true
+    checks:
+      stuck_dataflow_jobs: true
+      idle_dataproc_clusters:
+        enabled: true
+        days: 2
+      oversized_dataproc_clusters: true
+      unused_dataproc_jobs: true
+
+  # ============================================================
+  # ☁️ 11. Cloud Storage Transfer / Backup
+  # ============================================================
+  backup:
+    enabled: true
+    checks:
+      unused_transfer_jobs: true
+      stale_snapshots:
+        enabled: true
+        days: 90
+      replication_issues: true
