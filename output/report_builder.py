@@ -1,14 +1,20 @@
 # output/report_builder.py
 
-import json
-
 HTML_TEMPLATE = """
 <html>
 <head>
 <title>GCP Audit Report</title>
 <style>
 body {{ font-family: Arial, sans-serif; margin: 20px; background: #f5f6fa; }}
+
 h1 {{ color: #1a73e8; text-align: center; margin-bottom: 30px; }}
+
+.project-header {{
+    font-size: 26px;
+    margin: 30px 0 10px 0;
+    color: #333;
+    font-weight: bold;
+}}
 
 .card {{
     background: white;
@@ -82,7 +88,7 @@ function toggleSection(id) {{
 </head>
 <body>
 
-<h1>🚀 GCP Audit Report</h1>
+<h1>GCP Audit Report</h1>
 
 <div class="summary-box">
   <div class="summary-card">🔴 Critical: <b>{critical}</b></div>
@@ -98,65 +104,74 @@ function toggleSection(id) {{
 
 
 def build_report(results):
-    # Aggregate severity counts
-    critical = sum(1 for r in results if "critical" in r.get("severity", ""))
-    warning = sum(1 for r in results if "warning" in r.get("severity", ""))
-    ok = sum(1 for r in results if "ok" in r.get("severity", ""))
+    # Severity counters
+    critical = sum(1 for r in results if r.get("severity") == "critical")
+    warning  = sum(1 for r in results if r.get("severity") == "warning")
+    ok       = sum(1 for r in results if r.get("severity") == "ok")
 
-    # Group by service
+    # Group → project → service → items
     grouped = {}
     for r in results:
-        svc = r.get("service", "unknown")
-        grouped.setdefault(svc, []).append(r)
+        project = r.get("project_id", "unknown")
+        service = r.get("service", "unknown")
 
-    # Build section HTML
-    html_sections = ""
+        grouped.setdefault(project, {})
+        grouped[project].setdefault(service, [])
+        grouped[project][service].append(r)
 
-    for service, items in grouped.items():
-        section_id = f"section_{service.replace(' ', '_')}"
-        html_sections += f"""
-        <div class="card">
-            <div class="section-header" onclick="toggleSection('{section_id}')">
-                <b>{service}</b>
-                <span>▼</span>
-            </div>
+    final_sections = ""
 
-            <div id="{section_id}">
-                <table>
-                    <tr>
-                        <th>Resource</th>
-                        <th>Issue</th>
-                        <th>Details</th>
-                        <th>Severity</th>
-                    </tr>
+    for project, svcs in grouped.items():
+        final_sections += f"""
+        <div class="project-header">📁 Project: {project}</div>
         """
 
-        for item in items:
-            sev = item.get("severity", "ok")
-            badge_class = {
-                "critical": "badge-critical",
-                "warning": "badge-warning",
-                "ok": "badge-ok",
-            }.get(sev, "badge-ok")
+        for service, items in svcs.items():
+            section_id = f"{project}_{service}".replace(" ", "_")
 
-            html_sections += f"""
-            <tr>
-                <td>{item.get('resource', '-')}</td>
-                <td>{item.get('issue', '-')}</td>
-                <td>{item.get('details', '-')}</td>
-                <td><span class="badge {badge_class}">{sev.upper()}</span></td>
-            </tr>
+            final_sections += f"""
+            <div class="card">
+                <div class="section-header" onclick="toggleSection('{section_id}')">
+                    <b>{service}</b>
+                    <span>▼</span>
+                </div>
+
+                <div id="{section_id}">
+                    <table>
+                        <tr>
+                            <th>Resource</th>
+                            <th>Issue</th>
+                            <th>Details</th>
+                            <th>Severity</th>
+                        </tr>
             """
 
-        html_sections += """
-                </table>
+            for item in items:
+                sev = item.get("severity", "ok")
+                badge_class = {
+                    "ok": "badge-ok",
+                    "warning": "badge-warning",
+                    "critical": "badge-critical"
+                }.get(sev, "badge-ok")
+
+                final_sections += f"""
+                <tr>
+                    <td>{item.get('resource', '-')}</td>
+                    <td>{item.get('issue', '-')}</td>
+                    <td>{item.get('details', '-')}</td>
+                    <td><span class="badge {badge_class}">{sev.upper()}</span></td>
+                </tr>
+                """
+
+            final_sections += """
+                    </table>
+                </div>
             </div>
-        </div>
-        """
+            """
 
     return HTML_TEMPLATE.format(
         critical=critical,
         warning=warning,
         ok=ok,
-        sections=html_sections
+        sections=final_sections
     )

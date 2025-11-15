@@ -1,50 +1,65 @@
 # scanners/gke_scanner.py
 from google.cloud import container_v1
 
-
 class GkeScanner:
     def __init__(self, project_id, config):
         self.project_id = project_id
         self.config = config
-        self.client = container_v1.ClusterManagerClient()
-
-        # Allow user to specify regions in config. If not present, fallback.
         try:
-            self.locations = self.config["services"]["gke"]["locations"]
-        except Exception:
-            self.locations = ["us-central1", "us-east1", "asia-south1"]
+            self.client = container_v1.ClusterManagerClient()
+            self.init_error = None
+        except Exception as e:
+            self.client = None
+            self.init_error = str(e)
 
     def scan(self):
+        if self.client is None:
+            return [{
+                "service": "GKE",
+                "resource": "client_init",
+                "issue": "client_initialization_failed",
+                "details": self.init_error,
+                "severity": "critical"
+            }]
+
         results = []
 
-        for loc in self.locations:
+        locations = self.config["services"]["gke"].get("locations", ["us-central1", "asia-south1"])
+
+        for loc in locations:
             parent = f"projects/{self.project_id}/locations/{loc}"
 
             try:
-                response = self.client.list_clusters(parent=parent)
-                clusters = response.clusters or []
-            except Exception:
-                # If region doesn't exist in project skip silently
+                resp = self.client.list_clusters(parent=parent)
+                clusters = resp.clusters or []
+            except Exception as e:
+                results.append({
+                    "service": "GKE",
+                    "resource": loc,
+                    "issue": "cluster_list_failed",
+                    "details": str(e),
+                    "severity": "critical"
+                })
                 continue
 
             for c in clusters:
-                cluster_name = c.name
-
-                # Check autoscaling safely
-                autoscaling_disabled = False
                 try:
-                    # Some clusters may not have autoscaling block at all
-                    if not (c.autoscaling and c.autoscaling.enable_node_autoprovisioning):
-                        autoscaling_disabled = True
-                except Exception:
-                    autoscaling_disabled = True
-
-                if autoscaling_disabled:
+                    enabled = getattr(c.autoscaling, "enable_node_autoprovisioning", False)
+                    if not enabled:
+                        results.append({
+                            "service": "GKE",
+                            "resource": c.name,
+                            "issue": "autoscaling_disabled",
+                            "details": f"location: {loc}",
+                            "severity": "warning",
+                        })
+                except Exception as e:
                     results.append({
-                        "service": "gke",
-                        "cluster_name": cluster_name,
-                        "location": loc,
-                        "issue": "autoscaling_disabled",
+                        "service": "GKE",
+                        "resource": c.name,
+                        "issue": "cluster_scan_error",
+                        "details": str(e),
+                        "severity": "warning"
                     })
 
         return results

@@ -1,0 +1,5 @@
+source /Users/prashantkoravi/TRADING_APP/v_env/venv/bin/activate
+gcloud auth login
+
+./enable_apis.sh
+

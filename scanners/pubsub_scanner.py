@@ -1,49 +1,68 @@
 # scanners/pubsub_scanner.py
-
-from google.cloud import pubsub_v1
+import google.cloud.pubsub_v1 as pubsub_v1
 
 class PubSubScanner:
     def __init__(self, project_id, config):
         self.project_id = project_id
         self.config = config
-        self.publisher = pubsub_v1.PublisherClient()
-        self.subscriber = pubsub_v1.SubscriberClient()
+        try:
+            self.publisher = pubsub_v1.PublisherClient()
+            self.subscriber = pubsub_v1.SubscriberClient()
+            self.init_error = None
+        except Exception as e:
+            self.publisher = None
+            self.subscriber = None
+            self.init_error = str(e)
 
     def scan(self):
-        results = []
+        if self.publisher is None:
+            return [{
+                "service": "Pub/Sub",
+                "resource": "client_init",
+                "issue": "client_initialization_failed",
+                "details": self.init_error,
+                "severity": "critical"
+            }]
 
-        # 1. Topics
-        proj_path = f"projects/{self.project_id}"
-        for topic in self.publisher.list_topics(request={"project": proj_path}):
+        results = []
+        proj = f"projects/{self.project_id}"
+
+        # Topics
+        try:
+            for topic in self.publisher.list_topics(request={"project": proj}):
+                results.append({
+                    "service": "Pub/Sub",
+                    "resource": topic.name,
+                    "issue": "topic_found",
+                    "details": "",
+                    "severity": "ok"
+                })
+        except Exception as e:
             results.append({
-                "resource": topic.name,
-                "type": "pubsub_topic",
-                "kms_key": topic.kms_key_name if hasattr(topic, "kms_key_name") else None
+                "service": "Pub/Sub",
+                "resource": "topics",
+                "issue": "topics_list_failed",
+                "details": str(e),
+                "severity": "critical"
             })
 
-        # 2. Subscriptions
-        for sub in self.subscriber.list_subscriptions(
-            request={"project": proj_path}
-        ):
-            config = {
-                "resource": sub.name,
-                "type": "pubsub_subscription",
-                "topic": sub.topic,
-                "ack_deadline": sub.ack_deadline_seconds,
-                "retain_acked": sub.retain_acked_messages,
-                "message_retention": str(sub.message_retention_duration),
-                "expiration": str(sub.expiration_policy.ttl) if sub.expiration_policy else None,
-            }
-
-            # DLQ
-            if sub.dead_letter_policy:
-                config["dead_letter_topic"] = sub.dead_letter_policy.dead_letter_topic
-                config["max_delivery_attempts"] = sub.dead_letter_policy.max_delivery_attempts
-
-            # Push endpoint
-            if sub.push_config and sub.push_config.push_endpoint:
-                config["push_endpoint"] = sub.push_config.push_endpoint
-
-            results.append(config)
+        # Subscriptions
+        try:
+            for sub in self.subscriber.list_subscriptions(request={"project": proj}):
+                results.append({
+                    "service": "Pub/Sub",
+                    "resource": sub.name,
+                    "issue": "subscription_found",
+                    "details": "",
+                    "severity": "ok"
+                })
+        except Exception as e:
+            results.append({
+                "service": "Pub/Sub",
+                "resource": "subscriptions",
+                "issue": "subscriptions_list_failed",
+                "details": str(e),
+                "severity": "critical"
+            })
 
         return results

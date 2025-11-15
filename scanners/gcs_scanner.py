@@ -1,61 +1,90 @@
 # scanners/gcs_scanner.py
-# Minimal, compatible StorageScanner that exposes `scan()` for Dispatcher
 from google.cloud import storage
 from datetime import datetime, timezone
 
+
 class StorageScanner:
     def __init__(self, project_id, config):
-        """
-        project_id: string, e.g. "gcp-auditor-test"
-        config: full config dict
-        """
         self.project_id = project_id
         self.config = config
-        # explicitly pass project to avoid OSError about missing project
-        self.client = storage.Client(project=project_id)
 
-    def run(self):
-        """Legacy method — keeps previous behavior if other code calls .run()"""
+        # Try client init
+        try:
+            self.client = storage.Client(project=project_id)
+            self.init_error = None
+        except Exception as e:
+            # Mark client as unusable
+            self.client = None
+            self.init_error = str(e)
+
+    def scan(self):
         results = []
-        # safe navigation for config keys
-        stale_days = None
+
+        # If initialization failed → return as critical scanner error
+        if self.client is None:
+            return [{
+                "service": "Storage",
+                "resource": "client_init",
+                "issue": "client_initialization_failed",
+                "details": self.init_error,
+                "severity": "critical"
+            }]
+
+        # Safe config fetch
         try:
             stale_days = self.config["services"]["storage"]["checks"]["stale_objects"]["stale_days"]
         except Exception:
-            stale_days = 90  # default fallback
+            stale_days = 90
 
-        # list_buckets does not require existing objects; it will list zero if empty
-        for bucket in self.client.list_buckets(project=self.project_id):
-            # bucket-level checks (example: public access)
-            try:
-                # You can check IAM or other properties here. Keep simple for now.
-                if getattr(bucket, "iam_configuration", None):
-                    pass
-            except Exception:
-                pass
+        # Try listing buckets
+        try:
+            buckets = self.client.list_buckets(project=self.project_id)
+        except Exception as e:
+            return [{
+                "service": "Storage",
+                "resource": "list_buckets",
+                "issue": "api_error",
+                "details": str(e),
+                "severity": "critical"
+            }]
 
-            # object-level check
+        # Loop through buckets
+        for bucket in buckets:
+            bucket_name = bucket.name
+
+            # Try listing blobs inside bucket
             try:
-                for blob in self.client.list_blobs(bucket.name):
-                    # blob.updated is a datetime in UTC
+                blobs = self.client.list_blobs(bucket_name)
+            except Exception as e:
+                # Log bucket-level access issue
+                results.append({
+                    "service": "Storage",
+                    "resource": bucket_name,
+                    "issue": "bucket_access_denied",
+                    "details": str(e),
+                    "severity": "warning"
+                })
+                continue
+
+            # Loop through blobs
+            for blob in blobs:
+                try:
                     age_days = (datetime.now(timezone.utc) - blob.updated).days
                     if age_days > stale_days:
                         results.append({
-                            "service": "storage",
-                            "resource": f"gs://{bucket.name}/{blob.name}",
+                            "service": "Storage",
+                            "resource": f"gs://{bucket_name}/{blob.name}",
                             "issue": "stale_object",
-                            "age_days": age_days
+                            "details": f"{age_days} days old",
+                            "severity": "warning"
                         })
-            except Exception:
-                # ignore buckets we can't list or access
-                continue
+                except Exception as e:
+                    results.append({
+                        "service": "Storage",
+                        "resource": f"gs://{bucket_name}/{blob.name}",
+                        "issue": "object_scan_error",
+                        "details": str(e),
+                        "severity": "warning"
+                    })
 
         return results
-
-    def scan(self):
-        """Primary Dispatcher-facing method. Point to whichever method does the work."""
-        # if older code calls run(), keep compatibility:
-        if hasattr(self, "run"):
-            return self.run()
-        # otherwise, implement scanning logic here (not expected)
-        return []

@@ -1,73 +1,77 @@
 # scanners/iam_scanner.py
 from googleapiclient.discovery import build
 
-
 class IamScanner:
     def __init__(self, project_id, config):
         self.project_id = project_id
         self.config = config
-        self.crm = build("cloudresourcemanager", "v3", cache_discovery=False)
-        self.iam = build("iam", "v1", cache_discovery=False)
+        try:
+            self.crm = build("cloudresourcemanager", "v3", cache_discovery=False)
+            self.iam = build("iam", "v1", cache_discovery=False)
+            self.init_error = None
+        except Exception as e:
+            self.crm = None
+            self.iam = None
+            self.init_error = str(e)
 
     def scan(self):
+        if self.crm is None or self.iam is None:
+            return [{
+                "service": "IAM",
+                "resource": "client_init",
+                "issue": "client_initialization_failed",
+                "details": self.init_error,
+                "severity": "critical",
+            }]
+
         results = []
 
-        # ---------------------------------------------------
-        # 1. Fetch IAM Policy (Roles → Members bindings)
-        # ---------------------------------------------------
+        # IAM Policy
         try:
-            policy_request = self.crm.projects().getIamPolicy(
-                resource=f"projects/{self.project_id}",
-                body={}
-            )
-            policy = policy_request.execute()
+            policy = self.crm.projects().getIamPolicy(
+                resource=f"projects/{self.project_id}", body={}
+            ).execute()
 
             for binding in policy.get("bindings", []):
                 role = binding.get("role")
-                members = binding.get("members", [])
-
-                for m in members:
+                for m in binding.get("members", []):
                     results.append({
-                        "service": "iam",
-                        "type": "binding",
-                        "role": role,
-                        "member": m,
-                        "issue": "iam_binding_found"
+                        "service": "IAM",
+                        "resource": m,
+                        "issue": "role_binding_found",
+                        "details": role,
+                        "severity": "ok",
                     })
-
         except Exception as e:
             results.append({
-                "service": "iam",
-                "type": "binding_error",
-                "error": str(e),
-                "issue": "iam_policy_read_failed"
+                "service": "IAM",
+                "resource": "policy",
+                "issue": "policy_fetch_failed",
+                "details": str(e),
+                "severity": "critical",
             })
 
-        # ---------------------------------------------------
-        # 2. List Service Accounts
-        # ---------------------------------------------------
+        # Service Accounts
         try:
-            sa_req = self.iam.projects().serviceAccounts().list(
+            sa_resp = self.iam.projects().serviceAccounts().list(
                 name=f"projects/{self.project_id}"
-            )
-            sa_resp = sa_req.execute()
+            ).execute()
 
             for sa in sa_resp.get("accounts", []):
                 results.append({
-                    "service": "iam",
-                    "type": "service_account",
-                    "name": sa.get("name"),
-                    "email": sa.get("email"),
-                    "displayName": sa.get("displayName"),
-                    "issue": "service_account_found"
+                    "service": "IAM",
+                    "resource": sa.get("email"),
+                    "issue": "service_account_found",
+                    "details": sa.get("displayName"),
+                    "severity": "ok",
                 })
-
         except Exception as e:
             results.append({
-                "service": "iam",
-                "type": "service_account_error",
-                "error": str(e),
-                "issue": "iam_service_accounts_read_failed"
+                "service": "IAM",
+                "resource": "service_accounts",
+                "issue": "list_failed",
+                "details": str(e),
+                "severity": "critical",
             })
 
         return results

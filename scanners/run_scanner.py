@@ -1,39 +1,58 @@
+# scanners/run_scanner.py
 from googleapiclient.discovery import build
-
 
 class RunServicesScanner:
     def __init__(self, project_id, config):
         self.project_id = project_id
         self.config = config
-        self.run = build("run", "v1", cache_discovery=False)
+        try:
+            self.run = build("run", "v1", cache_discovery=False)
+            self.init_error = None
+        except Exception as e:
+            self.run = None
+            self.init_error = str(e)
 
     def scan(self):
-        results = []
+        if self.run is None:
+            return [{
+                "service": "Cloud Run",
+                "resource": "client_init",
+                "issue": "client_initialization_failed",
+                "details": self.init_error,
+                "severity": "critical"
+            }]
 
-        # "-" lists all regions
+        results = []
         parent = f"projects/{self.project_id}/locations/-"
 
-        request = self.run.projects().locations().services().list(parent=parent)
+        try:
+            req = self.run.projects().locations().services().list(parent=parent)
+            resp = req.execute()
+        except Exception as e:
+            return [{
+                "service": "Cloud Run",
+                "resource": "services",
+                "issue": "list_failed",
+                "details": str(e),
+                "severity": "critical"
+            }]
 
-        while request is not None:
-            response = request.execute()
-
-            for svc in response.get("items", []):
-                metadata = svc.get("metadata", {})
-                spec = svc.get("spec", {})
-                status = svc.get("status", {})
-
+        for svc in resp.get("items", []):
+            try:
                 results.append({
-                    "name": metadata.get("name"),
-                    "region": metadata.get("namespace", "unknown"),
-                    "ingress": spec.get("ingress"),
-                    "latestReadyRevision": status.get("latestReadyRevisionName"),
-                    "traffic": spec.get("traffic", []),
+                    "service": "Cloud Run",
+                    "resource": svc["metadata"].get("name"),
+                    "issue": "service_found",
+                    "details": svc["metadata"].get("namespace"),
+                    "severity": "ok"
                 })
-
-            request = self.run.projects().locations().services().list_next(
-                previous_request=request,
-                previous_response=response
-            )
+            except Exception as e:
+                results.append({
+                    "service": "Cloud Run",
+                    "resource": "unknown",
+                    "issue": "service_scan_error",
+                    "details": str(e),
+                    "severity": "warning"
+                })
 
         return results

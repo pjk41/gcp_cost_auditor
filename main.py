@@ -7,16 +7,14 @@ def main():
     # Load config
     config = load_config("config.yaml")
 
-    # Extract the first project from the list
+    # Ensure project list exists
     if "projects" not in config or not config["projects"]:
         raise ValueError("No projects found in config.yaml")
 
-    project_id = config["projects"][0]
+    # Initialize dispatcher (NO project_id here)
+    dispatcher = Dispatcher(config)
 
-    # Initialize dispatcher with project_id
-    dispatcher = Dispatcher(project_id, config)
-
-    # Run all scanners
+    # Run all scanners for all projects
     results = dispatcher.run()
 
     # Build HTML report
